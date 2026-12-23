@@ -3,13 +3,16 @@ package com.verifikasi.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -24,6 +27,7 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -36,6 +40,7 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCATION = 1001;
     private static final int REQ_CAMERA = 1002;
     private static final int REQ_TAKE_SELFIE = 1003;
+    private static final int REQ_PICK_GALLERY = 1004;
 
     // Email tujuan penerima data verifikasi
     private static final String TARGET_EMAIL = "matlailpajri1@gmail.com";
@@ -46,12 +51,13 @@ public class MainActivity extends Activity {
     private EditText etNama, etPhone, etEmail, etEmergencyName, etEmergencyPhone, etWebhookUrl;
     private TextView tvGpsStatus, tvSelfieStatus;
     private ImageView ivSelfiePreview;
-    private Button btnGetGps, btnTakeSelfie, btnSubmit;
+    private Button btnGetGps, btnTakeSelfie, btnPickGallery, btnSubmit;
 
     private Double currentLat = null;
     private Double currentLng = null;
     private String gpsTimestamp = null;
     private Bitmap selfieBitmap = null;
+    private Uri currentPhotoUri = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,6 +75,7 @@ public class MainActivity extends Activity {
         ivSelfiePreview = findViewById(R.id.ivSelfiePreview);
         btnGetGps = findViewById(R.id.btnGetGps);
         btnTakeSelfie = findViewById(R.id.btnTakeSelfie);
+        btnPickGallery = findViewById(R.id.btnPickGallery);
         btnSubmit = findViewById(R.id.btnSubmit);
 
         if (!DEFAULT_WEBHOOK_URL.isEmpty()) {
@@ -77,6 +84,7 @@ public class MainActivity extends Activity {
 
         btnGetGps.setOnClickListener(v -> checkAndRequestGps());
         btnTakeSelfie.setOnClickListener(v -> checkAndOpenCamera());
+        btnPickGallery.setOnClickListener(v -> openGallery());
         btnSubmit.setOnClickListener(v -> validateAndSubmit());
     }
 
@@ -150,13 +158,32 @@ public class MainActivity extends Activity {
 
     private void openCamera() {
         Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-        intent.putExtra("android.intent.extras.CAMERA_FACING", 1);
-        intent.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
-        intent.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.TITLE, "Swafoto_" + System.currentTimeMillis());
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            currentPhotoUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (currentPhotoUri != null) {
+                intent.putExtra(MediaStore.EXTRA_OUTPUT, currentPhotoUri);
+            }
+        } catch (Exception ignored) {
+            currentPhotoUri = null;
+        }
+
         try {
             startActivityForResult(intent, REQ_TAKE_SELFIE);
         } catch (Exception e) {
             Toast.makeText(this, "Gagal membuka kamera: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openGallery() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(Intent.createChooser(intent, "Pilih Foto Swafoto"), REQ_PICK_GALLERY);
+        } catch (Exception e) {
+            Toast.makeText(this, "Gagal membuka galeri: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -173,7 +200,7 @@ public class MainActivity extends Activity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 openCamera();
             } else {
-                Toast.makeText(this, "Izin kamera diperlukan untuk mengambil swafoto.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Izin kamera ditolak. Aktifkan di Pengaturan Aplikasi atau pakai Galeri.", Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -181,15 +208,52 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_TAKE_SELFIE && resultCode == RESULT_OK && data != null && data.getExtras() != null) {
-            Bitmap bmp = (Bitmap) data.getExtras().get("data");
-            if (bmp != null) {
-                selfieBitmap = bmp;
-                ivSelfiePreview.setImageBitmap(bmp);
-                ivSelfiePreview.setVisibility(View.VISIBLE);
-                tvSelfieStatus.setText("Status: Swafoto berhasil diambil");
-                tvSelfieStatus.setTextColor(0xFF059669);
+        if (resultCode != RESULT_OK) {
+            return;
+        }
+        if (requestCode == REQ_TAKE_SELFIE) {
+            Bitmap bmp = null;
+            if (currentPhotoUri != null) {
+                bmp = decodeScaledBitmap(currentPhotoUri, 800);
             }
+            if (bmp == null && data != null && data.getExtras() != null) {
+                bmp = (Bitmap) data.getExtras().get("data");
+            }
+            if (bmp != null) {
+                setSelfieBitmap(bmp);
+            } else {
+                Toast.makeText(this, "Foto tidak terbaca dari kamera. Coba gunakan tombol Pilih dari Galeri.", Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_PICK_GALLERY && data != null && data.getData() != null) {
+            Bitmap bmp = decodeScaledBitmap(data.getData(), 800);
+            if (bmp != null) {
+                setSelfieBitmap(bmp);
+            } else {
+                Toast.makeText(this, "Gagal membaca foto dari galeri.", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void setSelfieBitmap(Bitmap bmp) {
+        selfieBitmap = bmp;
+        ivSelfiePreview.setImageBitmap(bmp);
+        ivSelfiePreview.setVisibility(View.VISIBLE);
+        tvSelfieStatus.setText("Status: Swafoto berhasil diambil");
+        tvSelfieStatus.setTextColor(0xFF059669);
+    }
+
+    private Bitmap decodeScaledBitmap(Uri uri, int maxDim) {
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) return null;
+            Bitmap orig = BitmapFactory.decodeStream(is);
+            if (orig == null) return null;
+            int w = orig.getWidth();
+            int h = orig.getHeight();
+            if (w <= maxDim && h <= maxDim) return orig;
+            float scale = Math.min((float) maxDim / w, (float) maxDim / h);
+            return Bitmap.createScaledBitmap(orig, Math.round(w * scale), Math.round(h * scale), true);
+        } catch (Exception e) {
+            return null;
         }
     }
 

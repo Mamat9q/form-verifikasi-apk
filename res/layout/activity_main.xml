@@ -175,6 +175,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Buka Kamera &amp; Ambil Swafoto" />
+
+            <Button
+                android:id="@+id/btnPickGallery"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Atau Pilih Foto dari Galeri" />
         </LinearLayout>
 
         <!-- 4. Tujuan Pengiriman Data -->
