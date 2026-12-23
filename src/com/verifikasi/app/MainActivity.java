@@ -150,10 +150,13 @@ public class MainActivity extends Activity {
 
     private void openCamera() {
         Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-        if (intent.resolveActivity(getPackageManager()) != null) {
+        intent.putExtra("android.intent.extras.CAMERA_FACING", 1);
+        intent.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
+        intent.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+        try {
             startActivityForResult(intent, REQ_TAKE_SELFIE);
-        } else {
-            Toast.makeText(this, "Aplikasi kamera tidak ditemukan.", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Gagal membuka kamera: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
